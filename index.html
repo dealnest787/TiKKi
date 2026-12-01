@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sharma Tikki Corner</title>
+<style>
+:root{--bg:#fffaf3;--card:#fff;--tx:#222;--mu:#777;--ac:#e8590c;--bd:#eadfce}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1917;--card:#292524;--tx:#f5f5f4;--mu:#a8a29e;--ac:#fb923c;--bd:#44403c}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:30px}
+header{background:var(--ac);color:#fff;padding:18px 16px}header h1{margin:0;font-size:22px}header p{margin:4px 0 0;font-size:13px;opacity:.9}
+main{max-width:560px;margin:auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:12px}
+.item{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--bd)}
+.item:last-child{border:0}.item b{display:block}.item small{color:var(--mu)}
+.qty{display:flex;align-items:center;gap:10px}
+.qty button{width:32px;height:32px;border-radius:50%;border:1px solid var(--ac);background:none;color:var(--ac);font-size:18px}
+input,textarea{width:100%;padding:10px;margin:5px 0;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:15px}
+.btn{width:100%;padding:13px;border:0;border-radius:10px;font-size:16px;font-weight:600;margin-top:8px;background:var(--ac);color:#fff}
+.btn.alt{background:#25d366}.btn.out{background:none;border:1px solid var(--ac);color:var(--ac)}
+.row{display:flex;justify-content:space-between;padding:3px 0}.tot{font-weight:700;font-size:18px}
+h2{font-size:16px;margin:0 0 8px}#msg{font-size:13px;color:var(--mu);margin:6px 0}
+</style>
+</head>
+<body>
+<header><h1 id="sname"></h1><p id="stime"></p></header>
+<main>
+<div class="card"><h2>🍽️ Menu</h2><div id="menu">Menu load ho raha hai...</div></div>
+
+<div class="card"><h2>🛒 Aapka Cart</h2><div id="cart"></div></div>
+
+<div class="card"><h2>📍 Aapki Details</h2>
+<input id="nm" placeholder="Naam">
+<input id="ph" type="tel" placeholder="Mobile number" maxlength="10">
+<textarea id="ad" rows="2" placeholder="Poora address (flat/block/landmark)"></textarea>
+<button class="btn out" id="loc" type="button">📍 Meri live location lo</button>
+<div id="msg"></div>
+</div>
+
+<div class="card"><h2>💳 Payment aur Order</h2>
+<button class="btn" id="pay" type="button">1. UPI se pay karo</button>
+<input id="utr" placeholder="Payment ke baad UTR / Transaction ID (optional)">
+<button class="btn" id="send" type="button">2. Order Confirm karo</button>
+<button class="btn alt" id="wa" type="button">WhatsApp par bhejo</button>
+<div id="status"></div>
+</div>
+</main>
+
+<script>
+/* ====== SIRF YAHAN BADLO ====== */
+const CONFIG = {
+  name: "Sharma Tikki Corner",
+  timing: "Roz shaam 4 baje se raat 10 baje tak",
+  upi: "7897458278@upi",            // apni UPI ID
+  whatsapp: "918700320078",       // 91 + number, bina + ke
+  scriptUrl: "https://script.google.com/macros/s/AKfycbwW50tKqKzR5dTgYFLEluAVVKth_gB-o5Wsb5wvNWcrYhrM5PTuX0VD46Y-i2u2hFzk/exec",                  // Apps Script Web App URL (setup ke baad)
+  menuCsv: "https://docs.google.com/spreadsheets/d/1-PSQFl-X4khGYyZxc9jUZdOpa3pkUlLljyj3piMdoeM/edit?gid=0#gid=0",                    // Google Sheet ka "Publish to web" CSV link (optional)
+  delivery: 30,                   // delivery charge
+  freeAbove: 99,                  // itne ya zyada ke items par delivery free
+  minOrder: 50                    // isse kam ke items ka order nahi hoga
+};
+const DEFAULT_MENU = [
+  {name:"Aloo Tikki", price:40, tag:"🥔"},
+  {name:"Mirchi Momo (6 pcs)", price:60, tag:"🌶️"},
+  {name:"Veg Momo (6 pcs)", price:50, tag:"🥟"},
+  {name:"Mix Pakoda", price:30, tag:"🍤"},
+  {name:"Masala Chai", price:15, tag:"☕"}
+];
+/* =============================== */
+
+let menu = [], cart = {}, coords = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+$('sname').textContent = CONFIG.name; $('stime').textContent = CONFIG.timing; document.title = CONFIG.name;
+
+async function loadMenu(){
+  menu = DEFAULT_MENU;
+  if (CONFIG.menuCsv) {
+    try {
+      const t = await (await fetch(CONFIG.menuCsv + (CONFIG.menuCsv.includes('?')?'&':'?') + 't=' + Date.now())).text();
+      const rows = t.trim().split(/\r?\n/).slice(1).map(l => l.split(','))
+        .filter(r => r[0] && !isNaN(+r[1]) && (r[3] || 'yes').trim().toLowerCase() !== 'no')
+        .map(r => ({name: r[0].trim(), price: +r[1], tag: (r[2] || '').trim()}));
+      if (rows.length) menu = rows;
+    } catch (e) { /* default menu use hoga */ }
+  }
+  renderMenu(); renderCart();
+}
+function renderMenu(){
+  $('menu').innerHTML = menu.map((m,i) =>
+    `<div class="item"><div><b>${esc(m.tag)} ${esc(m.name)}</b><small>₹${m.price}</small></div>
+     <div class="qty"><button type="button" data-i="${i}" data-d="-1">−</button><span id="q${i}">${cart[i]||0}</span><button type="button" data-i="${i}" data-d="1">+</button></div></div>`).join('');
+}
+$('menu').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = +b.dataset.i, n = Math.max(0, (cart[i]||0) + +b.dataset.d);
+  if (n) cart[i] = n; else delete cart[i];
+  $('q'+i).textContent = n; renderCart();
+});
+function totals(){
+  const lines = Object.keys(cart).map(i => ({name: menu[i].name, qty: cart[i], price: menu[i].price, amt: cart[i]*menu[i].price}));
+  const sub = lines.reduce((s,l) => s + l.amt, 0);
+  const del = sub ? (sub >= CONFIG.freeAbove ? 0 : CONFIG.delivery) : 0;
+  return {lines, sub, del, total: sub + del};
+}
+function renderCart(){
+  const t = totals();
+  if (!t.lines.length) { $('cart').textContent = 'Cart khali hai. Upar se items chuno.'; return; }
+  $('cart').innerHTML = t.lines.map(l => `<div class="row"><span>${esc(l.name)} × ${l.qty}</span><span>₹${l.amt}</span></div>`).join('')
+    + `<div class="row"><span>Delivery</span><span>${t.sub >= CONFIG.freeAbove ? 'FREE 🎉' : '₹' + t.del}</span></div>${t.sub < CONFIG.freeAbove && t.sub >= CONFIG.minOrder ? `<div id="msg">₹${CONFIG.freeAbove - t.sub} aur ke items lo, delivery free!</div>` : ''}<div class="row tot"><span>Total</span><span>₹${t.total}</span></div>`
+    + (t.sub < CONFIG.minOrder ? `<div id="msg">Minimum order ₹${CONFIG.minOrder} hai.</div>` : '');
+}
+$('loc').onclick = () => {
+  if (!navigator.geolocation) { $('msg').textContent = 'Is browser mein location support nahi hai. Address likh do.'; return; }
+  $('msg').textContent = 'Location le rahe hain...';
+  navigator.geolocation.getCurrentPosition(p => {
+    coords = {lat: p.coords.latitude, lng: p.coords.longitude};
+    $('msg').textContent = '✅ Location mil gayi. (Address bhi likh dena)';
+  }, () => { $('msg').textContent = 'Location nahi mili. Permission check karo ya address likh do.'; }, {enableHighAccuracy:true, timeout:15000});
+};
+function check(){
+  const t = totals();
+  if (t.sub < CONFIG.minOrder) { alert(`Minimum order ₹${CONFIG.minOrder} ke items chahiye (delivery ke bina). Abhi items ₹${t.sub} ke hain.`); return null; }
+  if (!$('nm').value.trim()) { alert('Naam likho.'); return null; }
+  const ph = $('ph').value.replace(/\D/g, '').slice(-10);
+  if (ph.length !== 10) { alert('10 digit ka mobile number daalo.'); return null; }
+  $('ph').value = ph;
+  if (!$('ad').value.trim()) { alert('Address likho.'); return null; }
+  try { localStorage.setItem('cust', JSON.stringify({n:$('nm').value, p:ph, a:$('ad').value})); } catch (e) {}
+  return t;
+}
+const mapLink = () => coords ? `https://www.google.com/maps?q=${coords.lat},${coords.lng}` : '';
+function orderText(t){
+  return `🧾 Naya Order\n` + t.lines.map(l => `${l.name} × ${l.qty} = ₹${l.amt}`).join('\n')
+    + `\nDelivery: ₹${t.del}\nTotal: ₹${t.total}\n\nNaam: ${$('nm').value}\nMobile: ${$('ph').value}\nAddress: ${$('ad').value}`
+    + (coords ? `\nLocation: ${mapLink()}` : '') + ($('utr').value ? `\nUTR: ${$('utr').value}` : '');
+}
+$('pay').onclick = () => {
+  const t = check(); if (!t) return;
+  const u = `upi://pay?pa=${encodeURIComponent(CONFIG.upi)}&pn=${encodeURIComponent(CONFIG.name)}&am=${t.total}&cu=INR&tn=${encodeURIComponent('Order '+$('ph').value)}`;
+  location.href = u;
+  $('status').innerHTML = `UPI app khulega. Agar na khule to kisi bhi UPI app se <b>${esc(CONFIG.upi)}</b> par <b>₹${t.total}</b> bhej do. Phir "Order Confirm" dabao.`;
+};
+$('send').onclick = async () => {
+  const t = check(); if (!t) return;
+  if (!CONFIG.scriptUrl) { $('status').textContent = 'scriptUrl set nahi hai. Abhi "WhatsApp par bhejo" use karo.'; return; }
+  $('send').disabled = true; $('status').textContent = 'Order bhej rahe hain...';
+  const body = {name:$('nm').value, phone:$('ph').value, address:$('ad').value, map:mapLink(), utr:$('utr').value,
+                items:t.lines.map(l => ({name:l.name, qty:l.qty})), clientTotal:t.total};
+  try {
+    await fetch(CONFIG.scriptUrl, {method:'POST', mode:'no-cors', headers:{'Content-Type':'text/plain'}, body:JSON.stringify(body)});
+    $('status').innerHTML = '✅ Order mil gaya! Hum jald hi aapse sampark karenge. Dhanyavaad 🙏';
+    cart = {}; renderMenu(); renderCart();
+  } catch (e) { $('status').textContent = 'Network problem. WhatsApp se bhej do.'; }
+  $('send').disabled = false;
+};
+$('wa').onclick = () => {
+  const t = check(); if (!t) return;
+  window.open(`https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(orderText(t))}`, '_blank');
+};
+try {
+  const c = JSON.parse(localStorage.getItem('cust') || 'null');
+  if (c) { $('nm').value = c.n; $('ph').value = c.p; $('ad').value = c.a; }
+} catch (e) {}
+loadMenu();
+</script>
+</body>
+</html>
