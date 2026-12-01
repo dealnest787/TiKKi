@@ -139,9 +139,18 @@ function orderText(t){
 }
 $('pay').onclick = () => {
   const t = check(); if (!t) return;
-  const u = `upi://pay?pa=${encodeURIComponent(CONFIG.upi)}&pn=${encodeURIComponent(CONFIG.name)}&am=${t.total}&cu=INR&tn=${encodeURIComponent('Order '+$('ph').value)}`;
-  location.href = u;
-  $('status').innerHTML = `UPI app khulega. Agar na khule to kisi bhi UPI app se <b>${esc(CONFIG.upi)}</b> par <b>₹${t.total}</b> bhej do. Phir "Order Confirm" dabao.`;
+  const q = `pa=${encodeURIComponent(CONFIG.upi)}&pn=${encodeURIComponent(CONFIG.name)}&am=${t.total}&cu=INR&tn=${encodeURIComponent('Order '+$('ph').value)}`;
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const manual = `<div id="msg">App na khule to kisi bhi UPI app se <b>${esc(CONFIG.upi)}</b> par <b>₹${t.total}</b> bhej do. Phir "Order Confirm" dabao.</div>`;
+  if (ios) {
+    // iPhone par upi:// aksar WhatsApp kholta hai, isliye har app ka apna link
+    const apps = [['Google Pay', 'gpay://upi/pay?'], ['PhonePe', 'phonepe://pay?'], ['Paytm', 'paytmmp://pay?']];
+    $('status').innerHTML = '<div id="msg">Apna UPI app chuno:</div>' +
+      apps.map(x => `<a class="btn out" style="display:block;text-align:center;text-decoration:none" href="${esc(x[1] + q)}">${x[0]} se pay karo</a>`).join('') + manual;
+  } else {
+    location.href = 'upi://pay?' + q;
+    $('status').innerHTML = manual;
+  }
 };
 $('send').onclick = async () => {
   const t = check(); if (!t) return;
