@@ -26,7 +26,7 @@ h2{font-size:16px;margin:0 0 8px}#msg{font-size:13px;color:var(--mu);margin:6px 
 <body>
 <header><h1 id="sname"></h1><p id="stime"></p></header>
 <main>
-<div class="card"><h2>🍽️ Menu</h2><div id="menu">Menu load ho raha hai...</div></div>
+<div class="card"><h2>🍽️ Menu <small id="src" style="font-weight:400;color:var(--mu)"></small></h2><div id="menu">Menu load ho raha hai...</div></div>
 
 <div class="card"><h2>🛒 Aapka Cart</h2><div id="cart"></div></div>
 
@@ -56,9 +56,9 @@ const CONFIG = {
   whatsapp: "918700320078",       // 91 + number, bina + ke
   scriptUrl: "https://script.google.com/macros/s/AKfycbwW50tKqKzR5dTgYFLEluAVVKth_gB-o5Wsb5wvNWcrYhrM5PTuX0VD46Y-i2u2hFzk/exec",                  // Apps Script Web App URL (setup ke baad)
   menuCsv: "https://docs.google.com/spreadsheets/d/e/2PACX-1vTJH_jj8Dgf4QFYpkCL-MOxLTIyL5nZ6A3jYGt9W_FXbLZi_53A7bob-zTvgOznfBVT7QaFJxe1fZ3W/pub?gid=0&single=true&output=csv",                    // Google Sheet ka "Publish to web" CSV link (optional)
-  delivery: 25,                   // delivery charge
+  delivery: 30,                   // delivery charge
   freeAbove: 99,                  // itne ya zyada ke items par delivery free
-  minOrder: 50                    // isse kam ke items ka order nahi hoga
+  minOrder: 1                    // isse kam ke items ka order nahi hoga
 };
 const DEFAULT_MENU = [
   {name:"Aloo Tikki", price:40, tag:"🥔"},
@@ -74,17 +74,31 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 $('sname').textContent = CONFIG.name; $('stime').textContent = CONFIG.timing; document.title = CONFIG.name;
 
+let fromSheet = false;
+function parseCsv(t){
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i+1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i+1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  row.push(f); rows.push(row); return rows;
+}
 async function loadMenu(){
   menu = DEFAULT_MENU;
   if (CONFIG.menuCsv) {
     try {
       const t = await (await fetch(CONFIG.menuCsv + (CONFIG.menuCsv.includes('?')?'&':'?') + 't=' + Date.now())).text();
-      const rows = t.trim().split(/\r?\n/).slice(1).map(l => l.split(','))
-        .filter(r => r[0] && !isNaN(+r[1]) && (r[3] || 'yes').trim().toLowerCase() !== 'no')
-        .map(r => ({name: r[0].trim(), price: +r[1], tag: (r[2] || '').trim(), img: (r[4] || '').trim()}));
-      if (rows.length) menu = rows;
+      const rows = parseCsv(t).slice(1)
+        .map(r => ({name: (r[0] || '').trim(), price: parseFloat(String(r[1] || '').replace(/[^\d.]/g, '')), tag: (r[2] || '').trim(), av: (r[3] || 'yes').trim().toLowerCase(), img: (r[4] || '').trim()}))
+        .filter(m => m.name && m.price > 0 && m.av !== 'no');
+      if (rows.length) { menu = rows; fromSheet = true; }
     } catch (e) { /* default menu use hoga */ }
   }
+  $('src').textContent = fromSheet ? '' : '(dummy menu: menuCsv check karo)';
   renderMenu(); renderCart();
 }
 const okImg = u => /^(https:\/\/|images\/)/i.test(u || '');
@@ -122,12 +136,13 @@ $('loc').onclick = () => {
 };
 function check(){
   const t = totals();
+  if (!t.lines.length) { alert('Cart khali hai. Pehle menu se items chuno (+ dabao).'); return null; }
   if (t.sub < CONFIG.minOrder) { alert(`Minimum order ₹${CONFIG.minOrder} ke items chahiye (delivery ke bina). Abhi items ₹${t.sub} ke hain.`); return null; }
-  if (!$('nm').value.trim()) { alert('Naam likho.'); return null; }
+  if (!$('nm').value.trim()) { alert('Name.'); return null; }
   const ph = $('ph').value.replace(/\D/g, '').slice(-10);
-  if (ph.length !== 10) { alert('10 digit ka mobile number daalo.'); return null; }
+  if (ph.length !== 10) { alert('10 digit ka mobile number.'); return null; }
   $('ph').value = ph;
-  if (!$('ad').value.trim()) { alert('Address likho.'); return null; }
+  if (!$('ad').value.trim()) { alert('Address Fill.'); return null; }
   try { localStorage.setItem('cust', JSON.stringify({n:$('nm').value, p:ph, a:$('ad').value})); } catch (e) {}
   return t;
 }
